@@ -21,8 +21,10 @@ class KafkaConfig {
      */
     @Bean
     DefaultErrorHandler errorHandler(KafkaTemplate<String, String> kafka, ActivityProperties properties, MeterRegistry metrics) {
+        // Created now, not on first use: Prometheus must see it at 0 to notice the first dead letter.
+        var deadLetters = metrics.counter("activity.dead_letters");
         var recoverer = new DeadLetterPublishingRecoverer(kafka, (record, error) -> {
-            metrics.counter("activity.dead_letters").increment();
+            deadLetters.increment();
             return new TopicPartition(properties.deadLetterTopic(), record.partition());
         });
         var backOff = new ExponentialBackOff(200, 2.0);
