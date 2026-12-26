@@ -1,0 +1,49 @@
+spring:
+  application:
+    name: activity-service
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/activity}
+    username: ${DB_USER:activity}
+    password: ${DB_PASSWORD:}
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      group-id: activity-service
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    producer:
+      acks: all
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+    listener:
+      # Commit an event's offset only after its database transaction has finished.
+      ack-mode: record
+      concurrency: 3
+
+server:
+  port: ${SERVER_PORT:8081}
+  shutdown: graceful
+
+management:
+  server:
+    port: ${MANAGEMENT_PORT:8091}
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+ledgerflow:
+  security:
+    public-key-location: ${JWT_PUBLIC_KEY_LOCATION:file:.dev/public.pem}
+    issuer: ${JWT_ISSUER:ledgerflow-dev}
+    audience: ${JWT_AUDIENCE:ledgerflow}
+  activity:
+    topic: ledger.account-entries.v1
+    dead-letter-topic: ledger.account-entries.v1.dlt
+    max-debits-per-minute: 5

@@ -18,5 +18,6 @@
   </properties>
   <modules>
     <module>ledger-service</module>
+    <module>activity-service</module>
   </modules>
 </project>
