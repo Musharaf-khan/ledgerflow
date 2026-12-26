@@ -41,7 +41,9 @@ Saving to PostgreSQL and then sending to Kafka can fail in between, which loses 
 
 ## Unprocessable events step aside
 
-The activity service retries a failing event with growing pauses, then moves it to a dead-letter topic so the events behind it can continue. Unreadable messages go there immediately. An operator replays them after fixing the cause.
+The activity service retries a failing event with growing pauses, then moves it to a dead-letter topic so the events behind it can continue. Unreadable messages go there immediately, and so do well-formed messages with impossible values (a negative amount, an unknown direction or transfer type): they are rejected while parsing, never recorded in an account's history, and database check constraints mirror the same rules. An operator replays dead letters after fixing the cause.
+
+Duplicates are harmless at two levels: a redelivered event repeats its event id, and the same ledger entry republished under a fresh event id still collides on the entry id. Either way the insert does nothing instead of failing.
 
 ## Access
 

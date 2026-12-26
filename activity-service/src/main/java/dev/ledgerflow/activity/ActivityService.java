@@ -24,13 +24,19 @@ class ActivityService {
         this.properties = properties;
     }
 
-    /** Returns false when this event was already recorded. */
+    /**
+     * Returns false when this entry was already recorded. The conflict target is
+     * deliberately not named: a redelivery repeats the event id, but the same
+     * ledger entry republished under a fresh event id is the same duplicate,
+     * and either unique key (event_id, entry_id) should make it harmless
+     * instead of failing retries and landing in the dead-letter topic.
+     */
     @Transactional
     boolean record(AccountEntryPosted e) {
         int inserted = jdbc.sql("""
                 INSERT INTO activity_entries (event_id, entry_id, transfer_id, transfer_type, account_id, owner_id, direction,
                                               amount_minor, currency, balance_after_minor, description, occurred_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (event_id) DO NOTHING""")
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING""")
                 .params(e.eventId(), e.entryId(), e.transferId(), e.transferType(), e.accountId(), e.ownerId(), e.direction(),
                         e.amountMinor(), e.currency(), e.balanceAfterMinor(), e.description(), Timestamp.from(e.occurredAt()))
                 .update();
@@ -48,9 +54,12 @@ class ActivityService {
                 .params(e.accountId(), Timestamp.from(minute), Timestamp.from(minute.plus(1, ChronoUnit.MINUTES)))
                 .query(Integer.class).single();
         if (debits > properties.maxDebitsPerMinute()) {
+            // GREATEST, not a plain overwrite: two events for the same minute can be
+            // counted concurrently, and the later upsert must not lower the alert.
             jdbc.sql("""
                     INSERT INTO velocity_alerts (account_id, owner_id, minute, debit_count) VALUES (?, ?, ?, ?)
-                    ON CONFLICT (account_id, minute) DO UPDATE SET debit_count = EXCLUDED.debit_count""")
+                    ON CONFLICT (account_id, minute) DO UPDATE
+                       SET debit_count = GREATEST(velocity_alerts.debit_count, EXCLUDED.debit_count)""")
                     .params(e.accountId(), e.ownerId(), Timestamp.from(minute), debits).update();
         }
     }

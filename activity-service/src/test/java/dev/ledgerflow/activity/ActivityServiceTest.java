@@ -17,6 +17,7 @@ import org.testcontainers.kafka.KafkaContainer;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -107,6 +108,58 @@ class ActivityServiceTest {
         send("{\"eventId\":null}");
         send(event(nextEntryId++, "CREDIT", 100, NOON));
         waitUntil(() -> entries() == 1);
+    }
+
+    @Test
+    void semanticallyInvalidEventsGoToTheDeadLetterTopicUnrecorded() {
+        // Well-formed JSON, impossible values. These must not land in the
+        // account's history, and must not block the valid event behind them.
+        send(event(nextEntryId++, "SIDEWAYS", 900, NOON));
+        send(event(nextEntryId++, "DEBIT", 900, NOON).replace("\"amountMinor\":100", "\"amountMinor\":-5"));
+        send(event(nextEntryId++, "DEBIT", 900, NOON).replace("\"TRANSFER\"", "\"WIRE\""));
+        send(event(nextEntryId++, "CREDIT", 100, NOON));
+
+        waitUntil(() -> entries() == 1);
+        waitUntil(() -> deadLettersFor(account) == 3);
+        assertThat(entries()).isEqualTo(1);
+    }
+
+    @Test
+    void sameEntryUnderAFreshEventIdIsStillADuplicate() {
+        long entryId = nextEntryId++;
+        send(event(entryId, "CREDIT", 100, NOON));
+        // Same ledger entry republished with a new event id (event() always
+        // mints one): harmless, not a unique-key failure headed for the DLT.
+        send(event(entryId, "CREDIT", 100, NOON));
+        send(event(nextEntryId++, "CREDIT", 200, NOON));
+
+        waitUntil(() -> entries() == 2);
+        assertThat(deadLettersFor(account)).isZero();
+    }
+
+    @Test
+    void eventValidationRejectsImpossibleValues() {
+        UUID id = UUID.randomUUID();
+        assertThatThrownBy(() -> new AccountEntryPosted(id, 0, id, "TRANSFER", account, owner,
+                "DEBIT", 100, "USD", 900, null, NOON)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new AccountEntryPosted(id, 1, id, null, account, owner,
+                "DEBIT", 100, "USD", 900, null, NOON)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new AccountEntryPosted(id, 1, id, "TRANSFER", account, " ",
+                "DEBIT", 100, "USD", 900, null, NOON)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new AccountEntryPosted(id, 1, id, "TRANSFER", account, owner,
+                "DEBIT", 100, "usd", 900, null, NOON)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new AccountEntryPosted(id, 1, id, "TRANSFER", account, owner,
+                "DEBIT", 100, "USD", 900, "x".repeat(201), NOON)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void invalidActivityConfigurationIsRefused() {
+        assertThatThrownBy(() -> new ActivityProperties("entries", "entries", 5))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new ActivityProperties("entries", "entries.dlt", -1))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new ActivityProperties(" ", "entries.dlt", 5))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test

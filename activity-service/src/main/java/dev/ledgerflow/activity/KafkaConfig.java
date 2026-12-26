@@ -30,7 +30,10 @@ class KafkaConfig {
         var backOff = new ExponentialBackOff(200, 2.0);
         backOff.setMaxAttempts(4);
         var handler = new DefaultErrorHandler(recoverer, backOff);
-        handler.addNotRetryableExceptions(JacksonException.class);
+        // JacksonException covers malformed JSON. IllegalArgumentException is what
+        // AccountEntryPosted throws for well-formed JSON with impossible values
+        // (negative amount, unknown direction); retrying either can never succeed.
+        handler.addNotRetryableExceptions(JacksonException.class, IllegalArgumentException.class);
         return handler;
     }
 

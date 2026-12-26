@@ -1,5 +1,6 @@
 package dev.ledgerflow.ledger;
 
+import dev.ledgerflow.ledger.outbox.OutboxProperties;
 import dev.ledgerflow.ledger.outbox.OutboxPublisher;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -13,9 +14,23 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class OutboxPublisherTest extends IntegrationTest {
     @Autowired OutboxPublisher publisher;
+
+    @Test
+    void invalidOutboxConfigurationIsRefusedAtStartup() {
+        // Batch size 0 would spin the scheduler loop publishing nothing.
+        assertThatThrownBy(() -> new OutboxProperties(true, "entries", Duration.ofMillis(200), 0))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new OutboxProperties(true, "entries", Duration.ofMillis(200), -1))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new OutboxProperties(true, " ", Duration.ofMillis(200), 200))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new OutboxProperties(true, "entries", Duration.ZERO, 200))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
 
     @Test
     void publishesEveryEventOnceInAccountOrder() {

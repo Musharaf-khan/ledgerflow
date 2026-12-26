@@ -34,12 +34,30 @@ public class Account {
         if (!systemAccount && balanceMinor < amountMinor) {
             throw LedgerException.conflict("insufficient_funds", "The source account does not have enough money.");
         }
-        balanceMinor = Math.subtractExact(balanceMinor, amountMinor);
+        try {
+            balanceMinor = Math.subtractExact(balanceMinor, amountMinor);
+        } catch (ArithmeticException e) {
+            throw balanceOverflow();
+        }
     }
 
     /** Only call while holding this account's row lock. */
     public void credit(long amountMinor) {
-        balanceMinor = Math.addExact(balanceMinor, amountMinor);
+        try {
+            balanceMinor = Math.addExact(balanceMinor, amountMinor);
+        } catch (ArithmeticException e) {
+            throw balanceOverflow();
+        }
+    }
+
+    /**
+     * A balance that no longer fits in a long is a refusal with a stable code,
+     * not an unhandled ArithmeticException surfacing as HTTP 500. The
+     * transaction rolls back, so neither balance nor entries change.
+     */
+    private static LedgerException balanceOverflow() {
+        return LedgerException.conflict("balance_overflow",
+                "This account's balance cannot represent a movement of this size.");
     }
 
     public boolean isOwnedBy(String callerId) {

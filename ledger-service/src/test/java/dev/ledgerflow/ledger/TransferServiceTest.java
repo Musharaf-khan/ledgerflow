@@ -116,6 +116,28 @@ class TransferServiceTest extends IntegrationTest {
     }
 
     @Test
+    void aBalanceThatWouldOverflowIsRefusedWithAStableCode() {
+        var account = fundedAccount(newOwner(), 0);
+        long transfersBefore = count("transfers");
+        // Park the balance near Long.MAX_VALUE directly: reaching it through
+        // deposits would take tens of millions of maximum-size deposits.
+        jdbc.sql("UPDATE accounts SET balance_minor = ? WHERE id = ?")
+                .params(Long.MAX_VALUE - 10, account.getId()).update();
+        try {
+            assertCode("balance_overflow", () ->
+                    transfers.deposit("ops-1", newKey(), account.getId(), 100, "USD", null));
+            // Rolled back: no transfer, no entries, balance untouched. The
+            // system account was debited first in the same transaction, so
+            // this also proves that debit did not survive on its own.
+            assertThat(balance(account)).isEqualTo(Long.MAX_VALUE - 10);
+            assertThat(count("transfers")).isEqualTo(transfersBefore);
+        } finally {
+            // Restore the real balance so the after-test reconciliation holds.
+            jdbc.sql("UPDATE accounts SET balance_minor = 0 WHERE id = ?").param(account.getId()).update();
+        }
+    }
+
+    @Test
     void reversalRestoresBalancesAndHappensOnlyOnce() {
         String alice = newOwner();
         var source = fundedAccount(alice, 1_000);

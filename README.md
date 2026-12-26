@@ -27,6 +27,7 @@ client ──▶ ledger-service ──▶ PostgreSQL: balances, entries and outg
 | Balances always match the entries | Checked after every ledger-service test |
 | No event is lost when Kafka stops | 100 transfers with Kafka down, then the ledger service is force-killed; every event is recorded once |
 | A bad event doesn't block others | Unreadable events go to the dead-letter topic; failed ones can be replayed |
+| An impossible event never enters history | Negative amounts and unknown directions/types go to the dead-letter topic unrecorded; the same entry under a fresh event id is still a duplicate |
 
 Tests use real PostgreSQL and Kafka in containers. Removing the account lock makes the concurrency tests fail, and locking accounts in request order makes PostgreSQL report deadlocks.
 
