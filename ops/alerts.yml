@@ -1,0 +1,12 @@
+groups:
+  - name: ledgerflow
+    rules:
+      - alert: OutboxNotDraining
+        expr: min_over_time(ledger_outbox_unpublished[1m]) > 0
+        for: 1m
+        annotations:
+          summary: Events are waiting to reach Kafka. Transfers still work, but account activity is falling behind.
+      - alert: DeadLetters
+        expr: increase(activity_dead_letters_total[10m]) > 0
+        annotations:
+          summary: The activity service gave up on an event. Fix the cause, then replay the dead letters.
