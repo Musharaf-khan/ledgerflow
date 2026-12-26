@@ -72,6 +72,4 @@ scripts/outage-test.sh                 # stop Kafka, kill the service, check not
 | `GET /api/v1/activity/{accountId}` (port 8081) | Customer | History built from events |
 | `POST /api/v1/admin/dead-letters/replay` (port 8081) | Operator | Retry failed events |
 
-## Why it's built this way
 
-[docs/DESIGN.md](docs/DESIGN.md) covers each decision, the alternatives, and what's missing for production.
