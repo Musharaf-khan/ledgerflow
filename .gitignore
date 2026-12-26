@@ -1,0 +1,7 @@
+target/
+.dev/
+.env
+.DS_Store
+.idea/
+.vscode/
+*.iml
